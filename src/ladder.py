@@ -14,3 +14,19 @@ fee_max_years: float = 10.0,
     gross_yields = np.interp(years, knots_x, knotx_y)
     net_yields = gross_yields - fund_fee
     return net_yields
+
+
+def ladder_completion_cost_2028(
+
+    years : np.ndarray
+rung_yields: np.ndarray
+rung_costs_2027: np.ndarray
+annual_payout: float = 50_000.0
+) -> np.ndarray:
+
+    y = np.asarray(rung_yeilds, dtype=float)
+    t = np.asarray(years, dtype = float)
+    c = np.asarray(rung_costs_2027, dtype=float)
+    maturity_val = c * ((1.0 + y) ** t)
+    still_needed = annual_payout - maturity_val
+    return np.sum(still_needed / ((1.0+y) ** (t - 1.0)), axis=-1)
