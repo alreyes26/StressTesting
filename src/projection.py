@@ -64,7 +64,6 @@ def run_plain_projection(
 
     return output
 
-
 if __name__ == "__main__":
 
     proj = run_plain_projection(
