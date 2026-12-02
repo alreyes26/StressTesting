@@ -15,7 +15,7 @@ def run_plain_projection(
     reserve_2033: float = 405391.0,
 ) -> Dict[str, Dict[str, float]]:
     """Run Weak, Typical, and Strong 2031-2033 projections matching the Projection sheet."""
-    # Jan 2027 -> Jan 2028 (1 year)
+
     growth_before_new_2028 = init_growth_2027 * (1.0 + sleeve_compound_return)
     new_money_2028 = cash_2028_plus_2027_leftover - cost_to_complete_ladder_2028
     growth_jan_2028 = growth_before_new_2028 + new_money_2028
