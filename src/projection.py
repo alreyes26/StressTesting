@@ -22,8 +22,7 @@ def run_plain_projection(
 
     # Jan 2028 -> Jan 2031 (3 years: 2028, 2029, 2030)
     growth_jan_2031 = growth_jan_2028 * ((1.0 + sleeve_compound_return) ** 3)
-
-    # Jan 2031 floor split & 2-year growth to Jan 2033
+    
     floor_locked_2031 = growth_jan_2031 * floor_share
     floor_jan_2033 = floor_locked_2031 * ((1.0 + floor_yield) ** 2)
     growth_left_2031 = growth_jan_2031 * (1.0 - floor_share)
@@ -68,7 +67,7 @@ def run_plain_projection(
 
 
 if __name__ == "__main__":
-    
+
     proj = run_plain_projection(
         init_growth_2027=102438.0,
         sleeve_compound_return=0.0759,
