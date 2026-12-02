@@ -20,7 +20,6 @@ def run_plain_projection(
     new_money_2028 = cash_2028_plus_2027_leftover - cost_to_complete_ladder_2028
     growth_jan_2028 = growth_before_new_2028 + new_money_2028
 
-    # Jan 2028 -> Jan 2031 (3 years: 2028, 2029, 2030)
     growth_jan_2031 = growth_jan_2028 * ((1.0 + sleeve_compound_return) ** 3)
 
     floor_locked_2031 = growth_jan_2031 * floor_share
