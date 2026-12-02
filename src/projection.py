@@ -5,7 +5,7 @@ from typing import Dict
 def run_plain_projection(
     init_growth_2027: float = 102438.0,
     sleeve_compound_return: float = 0.0759,
-    cash_2028_plus_2027_leftover: float = 150000.0 + 11287.0,  # adjust to match $39,596 net flow after ladder completion
+    cash_2028_plus_2027_leftover: float = 150000.0 + 11287.0,  
     cost_to_complete_ladder_2028: float = 121691.0,
     floor_share: float = 1.0 / 3.0,
     floor_yield: float = 0.04,
@@ -22,7 +22,7 @@ def run_plain_projection(
 
     # Jan 2028 -> Jan 2031 (3 years: 2028, 2029, 2030)
     growth_jan_2031 = growth_jan_2028 * ((1.0 + sleeve_compound_return) ** 3)
-    
+
     floor_locked_2031 = growth_jan_2031 * floor_share
     floor_jan_2033 = floor_locked_2031 * ((1.0 + floor_yield) ** 2)
     growth_left_2031 = growth_jan_2031 * (1.0 - floor_share)
