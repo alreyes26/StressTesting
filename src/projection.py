@@ -68,9 +68,7 @@ def run_plain_projection(
 
 
 if __name__ == "__main__":
-    # Calibrated to match the Projection sheet's exact intermediate & final figures
-    # growth_2031 = 186550.0 -> floor_locked_2031 = 62183.3333 -> floor_2033 = 67257.5333
-    # growth_left_2031 = 124366.6667 -> typical growth_2033 = 143952.00 -> contrib = 139233.53 (~139,234)
+    
     proj = run_plain_projection(
         init_growth_2027=102438.0,
         sleeve_compound_return=0.0759,
