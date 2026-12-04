@@ -19,14 +19,29 @@
     "reserve_rate_base": 0.0500,
     "reserve_rate_low": 0.0350,
     "reserve_rate_high": 0.0650,
-    "stress_reinvestment_rate": 0.0200
+    "stress_reinvestment_rate": 0.0200,
+    "yield_vol_2028": 0.0100,
+    "inflation": 0.0300,
+    "usd_to_twd": 32.55
   },
   "holdings_2027": {
-    "ladder_total_cost": 186739.95,
+    "ladder_total_cost": 186739.94848,
     "growth_sleeve_cost": 103885.34,
-    "cash": 7838.97,
+    "cash": 7838.97152,
     "accrued_interest": 1260.74
   },
+  "rungs": [
+    {"holding": "IBTM",               "payment_year": 2033, "years": 6,  "is_fund": true,  "cost": 23394.20},
+    {"holding": "IBTO",               "payment_year": 2034, "years": 7,  "is_fund": true,  "cost": 19989.90},
+    {"holding": "IBTP",               "payment_year": 2035, "years": 8,  "is_fund": true,  "cost": 20482.55},
+    {"holding": "IBTQ",               "payment_year": 2036, "years": 9,  "is_fund": true,  "cost": 19787.04},
+    {"holding": "IBTR",               "payment_year": 2037, "years": 10, "is_fund": true,  "cost": 19311.95},
+    {"holding": "B-T-4.750-15022037", "payment_year": 2038, "years": 11, "is_fund": false, "cost": 18551.01974},
+    {"holding": "B-T-4.500-15052038", "payment_year": 2039, "years": 12, "is_fund": false, "cost": 17077.62726},
+    {"holding": "B-T-4.375-15112039", "payment_year": 2040, "years": 13, "is_fund": false, "cost": 16564.3578},
+    {"holding": "B-T-4.250-15112040", "payment_year": 2041, "years": 14, "is_fund": false, "cost": 16174.20348},
+    {"holding": "B-T-3.125-15112041", "payment_year": 2042, "years": 15, "is_fund": false, "cost": 15407.1002}
+  ],
   "growth_sleeve": {
     "weights": [0.57, 0.23, 0.20],
     "expected_returns": [0.0895, 0.0921, 0.0686],
@@ -37,6 +52,7 @@
       [0.04, 0.17, 1.00]
     ],
     "default_floor_share": 0.3333333333333333,
+    "contribution_share": 0.50,
     "stress_returns_2yr": {
       "weak": -0.30,
       "strong": 0.45
