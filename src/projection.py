@@ -1,75 +1,90 @@
-import json
-from typing import Dict
+import math
+
+from ladder import build_ladder, ladder_totals, load_inputs, reserve_value
 
 
-def run_plain_projection(
-    init_growth_2027: float = 102438.0,
-    sleeve_compound_return: float = 0.0759,
-    cash_2028_plus_2027_leftover: float = 150000.0 + 11287.0,  
-    cost_to_complete_ladder_2028: float = 121691.0,
-    floor_share: float = 1.0 / 3.0,
-    floor_yield: float = 0.04,
-    contrib_share_of_growth_2033: float = 0.50,
-    inflation: float = 0.03,
-    usd_to_twd: float = 32.55,
-    reserve_2033: float = 405391.0,
-) -> Dict[str, Dict[str, float]]:
-    """Run Weak, Typical, and Strong 2031-2033 projections matching the Projection sheet."""
+def sleeve_stats(inputs):
+    g = inputs["growth_sleeve"]
+    w, r, vol, corr = g["weights"], g["expected_returns"], g["volatilities"], g["correlations"]
 
-    growth_before_new_2028 = init_growth_2027 * (1.0 + sleeve_compound_return)
-    new_money_2028 = cash_2028_plus_2027_leftover - cost_to_complete_ladder_2028
-    growth_jan_2028 = growth_before_new_2028 + new_money_2028
+    expected = sum(wi * ri for wi, ri in zip(w, r))
+    variance = sum(w[i] * w[j] * vol[i] * vol[j] * corr[i][j] for i in range(3) for j in range(3))
+    sd = math.sqrt(variance)
 
-    growth_jan_2031 = growth_jan_2028 * ((1.0 + sleeve_compound_return) ** 3)
+    # a typical path earns less than the average return because of volatility
+    compound = math.sqrt((1 + expected) ** 2 - sd ** 2) - 1
 
-    floor_locked_2031 = growth_jan_2031 * floor_share
-    floor_jan_2033 = floor_locked_2031 * ((1.0 + floor_yield) ** 2)
-    growth_left_2031 = growth_jan_2031 * (1.0 - floor_share)
+    # lognormal parameters for the simulation (Assumptions!B59 and B60)
+    sigma = math.sqrt(math.log(1 + sd ** 2 / (1 + expected) ** 2))
+    mu = math.log(1 + expected) - sigma ** 2 / 2
 
-    typical_2yr_return = ((1.0 + sleeve_compound_return) ** 2) - 1.0
-    scenarios = {
-        "weak": -0.30,
-        "typical": typical_2yr_return,
-        "strong": 0.45,
+    return {"expected": expected, "volatility": sd, "compound": compound, "mu": mu, "sigma": sigma}
+
+
+def money_for_growth_2028(inputs, completion_cost):
+    # $150k plus last year's cash (earning the T-bill rate), minus whatever finishes the ladder
+    h = inputs["holdings_2027"]
+    cash = h["cash"] + h["accrued_interest"]
+    return (inputs["cash_flows"]["contribution_2028"]
+            + cash * (1 + inputs["rates_and_fees"]["tbill_rate"])
+            - completion_cost)
+
+
+def run_projection(inputs):
+    g = inputs["growth_sleeve"]
+    rates = inputs["rates_and_fees"]
+    floor_share = g["default_floor_share"]
+    give_share = g["contribution_share"]
+    r = sleeve_stats(inputs)["compound"]
+
+    completion = ladder_totals(build_ladder(inputs), inputs)["cost_2028"]
+    new_money = money_for_growth_2028(inputs, completion)
+
+    sleeve_2028 = inputs["holdings_2027"]["growth_sleeve_cost"] * (1 + r) + new_money
+    sleeve_2031 = sleeve_2028 * (1 + r) ** 3
+
+    floor_2031 = sleeve_2031 * floor_share
+    floor_2033 = floor_2031 * (1 + rates["floor_rate"]) ** 2
+    still_invested = sleeve_2031 - floor_2031
+
+    reserve = reserve_value(inputs["cash_flows"]["annual_payout"], rates["reserve_rate_base"])
+
+    two_year_returns = {
+        "weak": g["stress_returns_2yr"]["weak"],
+        "typical": (1 + r) ** 2 - 1,
+        "strong": g["stress_returns_2yr"]["strong"],
     }
 
-    output: Dict[str, Dict[str, float]] = {}
-    for name, two_yr_ret in scenarios.items():
-        growth_jan_2033 = growth_left_2031 * (1.0 + two_yr_ret)
-        contribution_2033 = floor_jan_2033 + (contrib_share_of_growth_2033 * growth_jan_2033)
-        flexibility_2033 = growth_jan_2033 * (1.0 - contrib_share_of_growth_2033)
-        contribution_today = contribution_2033 / ((1.0 + inflation) ** 6)
-        contribution_twd = contribution_2033 * usd_to_twd
-        total_portfolio_2033 = reserve_2033 + floor_jan_2033 + growth_jan_2033
-        outside_reserve = total_portfolio_2033 - reserve_2033
-
-        output[name] = {
-            "growth_2027": init_growth_2027,
-            "growth_2028_before_new": growth_before_new_2028,
-            "new_money_2028": new_money_2028,
-            "growth_2028": growth_jan_2028,
-            "growth_2031": growth_jan_2031,
-            "floor_locked_2031": floor_locked_2031,
-            "floor_2033": floor_jan_2033,
-            "growth_left_2031": growth_left_2031,
-            "two_yr_return_2031_2033": two_yr_ret,
-            "growth_2033": growth_jan_2033,
-            "contribution_2033": contribution_2033,
-            "flexibility_2033": flexibility_2033,
-            "contribution_today": contribution_today,
-            "contribution_twd": contribution_twd,
-            "total_portfolio_2033": total_portfolio_2033,
-            "contrib_share_outside_reserve": contribution_2033 / outside_reserve,
+    results = {}
+    for case, ret in two_year_returns.items():
+        sleeve_2033 = still_invested * (1 + ret)
+        contribution = floor_2033 + give_share * sleeve_2033
+        results[case] = {
+            "new_money_2028": new_money,
+            "sleeve_2028": sleeve_2028,
+            "sleeve_2031": sleeve_2031,
+            "floor_2033": floor_2033,
+            "sleeve_2033": sleeve_2033,
+            "contribution": contribution,
+            "kept_invested": (1 - give_share) * sleeve_2033,
+            "contribution_2027_dollars": contribution / (1 + rates["inflation"]) ** 6,
+            "contribution_twd": contribution * rates["usd_to_twd"],
+            "total_2033": reserve + floor_2033 + sleeve_2033,
+            "share_outside_reserve": contribution / (floor_2033 + sleeve_2033),
         }
+    return results
 
-    return output
 
 if __name__ == "__main__":
+    inputs = load_inputs()
+    s = sleeve_stats(inputs)
+    print(f"Sleeve: expected {s['expected']:.2%}, volatility {s['volatility']:.2%}, compound {s['compound']:.2%}")
+    print()
 
-    proj = run_plain_projection(
-        init_growth_2027=102438.0,
-        sleeve_compound_return=0.0759,
-        cash_2028_plus_2027_leftover=121691.0 + 39596.0,
-        cost_to_complete_ladder_2028=121691.0,
-    )
-    print(json.dumps(proj, indent=2))
+    results = run_projection(inputs)
+    labels = list(results["typical"].keys())
+    print(f"{'':<28}" + "".join(f"{c:>14}" for c in results))
+    for label in labels:
+        row = "".join(f"{results[c][label]:>14,.0f}" if label != "share_outside_reserve"
+                      else f"{results[c][label]:>14.1%}" for c in results)
+        print(f"{label:<28}{row}")

@@ -1,95 +1,100 @@
-import json
-import math
-import random
-from typing import Dict, List
+import argparse
+import csv
+
+import numpy as np
+
+from ladder import DATA_DIR, build_ladder, load_inputs
+from projection import money_for_growth_2028, sleeve_stats
 
 
-def percentile(sorted_values: List[float], p: float) -> float:
-    """Linear interpolation percentile (0 to 100)."""
-    n = len(sorted_values)
-    pos = (p / 100.0) * (n - 1)
-    low = int(math.floor(pos))
-    high = int(math.ceil(pos))
-    if low == high:
-        return sorted_values[low]
-    frac = pos - low
-    return sorted_values[low] * (1.0 - frac) + sorted_values[high] * frac
+def workbook_draws():
+    # the 2,000 x 7 standard normal draws stored in Simulation!B5:H2004
+    with open(DATA_DIR / "workbook_draws.csv", encoding="utf-8") as f:
+        rows = list(csv.reader(f))[1:]
+    return np.array(rows, dtype=float)
 
 
-def simulate_paths(
-    trials: int = 2000,
-    seed: int = 42,
-    init_growth_2027: float = 102438.0,
-    log_mu: float = 0.0733,
-    log_sigma: float = 0.1352,
-    base_cost_2028: float = 121691.0,
-    cash_2028_plus_2027_leftover: float = 121691.0 + 39596.0,
-    yield_vol_2028: float = 0.01,
-    floor_share: float = 1.0 / 3.0,
-    floor_yield: float = 0.04,
-    contrib_share_of_growth_2033: float = 0.50,
-    inflation: float = 0.03,
-) -> Dict[str, List[float]]:
-    """Run 2,000 Monte Carlo paths matching the Simulation tab columns."""
-    rng = random.Random(seed)
+def new_draws(paths, seed):
+    return np.random.default_rng(seed).standard_normal((paths, 7))
 
-    out: Dict[str, List[float]] = {
-        "cost_2028": [],
-        "growth_2028": [],
-        "growth_2031": [],
-        "floor_2033": [],
-        "growth_2033": [],
-        "contribution_2033": [],
-        "flexibility_2033": [],
-        "contribution_today": [],
+
+def simulate(inputs, z, floor_share=None):
+    """z has one row per path: six yearly market shocks (2027-2032), then the 2028 yield shock."""
+    g = inputs["growth_sleeve"]
+    rates = inputs["rates_and_fees"]
+    if floor_share is None:
+        floor_share = g["default_floor_share"]
+    give_share = g["contribution_share"]
+    s = sleeve_stats(inputs)
+
+    growth = np.exp(s["mu"] + s["sigma"] * z[:, :6])   # one growth factor per year
+    yield_change = rates["yield_vol_2028"] * z[:, 6]
+
+    # rebuild the completion cost rung by rung for each path's yield change
+    ladder = build_ladder(inputs)
+    cost_2028 = np.zeros(len(z))
+    for r in ladder:
+        cost_2028 += r["still_needed"] / (1 + r["yield"] + yield_change) ** (r["years"] - 1)
+
+    sleeve_2028 = (inputs["holdings_2027"]["growth_sleeve_cost"] * growth[:, 0]
+                   + money_for_growth_2028(inputs, cost_2028))
+    sleeve_2031 = sleeve_2028 * growth[:, 1] * growth[:, 2] * growth[:, 3]
+
+    floor_2033 = sleeve_2031 * floor_share * (1 + rates["floor_rate"]) ** 2
+    sleeve_2033 = sleeve_2031 * (1 - floor_share) * growth[:, 4] * growth[:, 5]
+    contribution = floor_2033 + give_share * sleeve_2033
+
+    # 2031 view: pretend the sleeve landed exactly on its median in Jan 2031,
+    # so only the 2031 and 2032 markets are still unknown
+    median_2031 = np.percentile(sleeve_2031, 50)
+    view_2031 = median_2031 * (floor_share * (1 + rates["floor_rate"]) ** 2
+                               + give_share * (1 - floor_share) * growth[:, 4] * growth[:, 5])
+
+    return {
+        "cost_2028": cost_2028,
+        "sleeve_2028": sleeve_2028,
+        "sleeve_2031": sleeve_2031,
+        "floor_2033": floor_2033,
+        "sleeve_2033": sleeve_2033,
+        "contribution": contribution,
+        "kept_invested": (1 - give_share) * sleeve_2033,
+        "contribution_2027_dollars": contribution / (1 + rates["inflation"]) ** 6,
+        "view_2031": view_2031,
     }
 
-    for _ in range(trials):
-        # 6 annual market shocks (2027..2032) + 1 yield shock for Jan 2028
-        z_years = [rng.gauss(0.0, 1.0) for _ in range(6)]
-        z_yield = rng.gauss(0.0, 1.0)
 
-        factors = [math.exp(log_mu + log_sigma * z) for z in z_years]
-        yield_change = yield_vol_2028 * z_yield
-
-        # Approximate ladder completion cost shift from 2028 yield change
-        cost_2028 = base_cost_2028 * math.exp(-7.5 * yield_change)
-
-        # 2027 -> 2028
-        growth_2028 = init_growth_2027 * factors[0] + (cash_2028_plus_2027_leftover - cost_2028)
-
-        # 2028 -> 2031 (3 years: 2028, 2029, 2030)
-        growth_2031 = growth_2028 * factors[1] * factors[2] * factors[3]
-
-        # 2031 -> 2033
-        floor_2033 = (growth_2031 * floor_share) * ((1.0 + floor_yield) ** 2)
-        growth_2033 = (growth_2031 * (1.0 - floor_share)) * factors[4] * factors[5]
-
-        contrib_2033 = floor_2033 + contrib_share_of_growth_2033 * growth_2033
-        flex_2033 = growth_2033 * (1.0 - contrib_share_of_growth_2033)
-        contrib_today = contrib_2033 / ((1.0 + inflation) ** 6)
-
-        out["cost_2028"].append(cost_2028)
-        out["growth_2028"].append(growth_2028)
-        out["growth_2031"].append(growth_2031)
-        out["floor_2033"].append(floor_2033)
-        out["growth_2033"].append(growth_2033)
-        out["contribution_2033"].append(contrib_2033)
-        out["flexibility_2033"].append(flex_2033)
-        out["contribution_today"].append(contrib_today)
-
-    return out
-
-
-def print_summary(sim: Dict[str, List[float]]) -> None:
+def print_summary(sim):
+    # np.percentile's default (linear) is the same method as Excel's PERCENTILE
     pcts = [5, 10, 25, 50, 75, 90, 95]
-    for key, vals in sim.items():
-        s = sorted(vals)
-        mean_val = sum(s) / len(s)
-        row = " | ".join(f"P{p}: ${percentile(s, p):,.0f}" for p in pcts)
-        print(f"{key:20s} | Avg: ${mean_val:,.0f} | {row}")
+    print(f"{'':<27}" + "".join(f"{'P' + str(p):>10}" for p in pcts) + f"{'Average':>10}")
+    for name, values in sim.items():
+        row = "".join(f"{v:>10,.0f}" for v in np.percentile(values, pcts))
+        print(f"{name:<27}{row}{values.mean():>10,.0f}")
 
 
 if __name__ == "__main__":
-    sim_data = simulate_paths()
-    print_summary(sim_data)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--paths", type=int, help="draw new random paths instead of using the workbook's")
+    parser.add_argument("--seed", type=int, default=2027)
+    parser.add_argument("--floor", type=float, help="floor share, e.g. 0.2 or 0.5")
+    args = parser.parse_args()
+
+    inputs = load_inputs()
+    if args.paths:
+        z = new_draws(args.paths, args.seed)
+        print(f"{args.paths:,} new paths, seed {args.seed}")
+    else:
+        z = workbook_draws()
+        print(f"{len(z):,} paths from the workbook's stored draws")
+
+    sim = simulate(inputs, z, floor_share=args.floor)
+    print_summary(sim)
+
+    floor = inputs["growth_sleeve"]["default_floor_share"] if args.floor is None else args.floor
+    median_2031 = np.percentile(sim["sleeve_2031"], 50)
+    guaranteed = median_2031 * floor * (1 + inputs["rates_and_fees"]["floor_rate"]) ** 2
+    low, mid, high = np.percentile(sim["view_2031"], [10, 50, 90])
+    print()
+    print(f"2031 view (sleeve at its median, ${median_2031:,.0f}):")
+    for label, value in [("guaranteed", guaranteed), ("low (P10)", low), ("expected", mid), ("high (P90)", high)]:
+        print(f"  {label:<12}${value:>10,.0f}  {value / median_2031:>5.0%} of the Jan 2031 sleeve")
