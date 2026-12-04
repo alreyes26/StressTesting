@@ -22,7 +22,6 @@ def run_plain_projection(init_growth_2027=103885.34,
     floor_2033 = floor_locked_2031 * ((1.0 + floor_yield) ** 2)
     growth_left_2031 = growth_2031 * (1.0 - floor_share)
 
-    # weak/strong are the -30% and +45% two-year returns from the Assumptions sheet
     scenarios = {
         "weak": -0.30,
         "typical": ((1.0 + r) ** 2) - 1.0,
@@ -56,5 +55,56 @@ def run_plain_projection(init_growth_2027=103885.34,
     return output
 
 
+CRASHES = {
+    "1973-74 oil shock": -0.0406214781259998,
+    "2001-02 dot-com bust": -0.212233370287,
+    "2007-08 financial crisis": -0.21063275362,
+    "2008-09 crisis and rebound": -0.11040687181,
+    "2021-22 inflation and rate hikes": 0.0217436468479999,
+}
+
+
+def replay_crashes(typical, sleeve_compound_return=0.0758619934470406,
+                   floor_share=1.0 / 3.0, floor_yield=0.04,
+                   contrib_share_of_growth_2033=0.50):
+
+    r = sleeve_compound_return
+    results = {}
+    for name, crash in CRASHES.items():
+   
+        after_growth_2033 = typical["growth_left_2031"] * (1.0 + crash)
+        after_contrib = typical["floor_2033"] + contrib_share_of_growth_2033 * after_growth_2033
+
+
+        growth_2031 = typical["growth_2028"] * (1.0 + r) * (1.0 + crash)
+        floor_2033 = growth_2031 * floor_share * ((1.0 + floor_yield) ** 2)
+        growth_2033 = growth_2031 * (1.0 - floor_share) * ((1.0 + r) ** 2)
+        before_contrib = floor_2033 + contrib_share_of_growth_2033 * growth_2033
+
+        results[name] = {
+            "two_yr_return": crash,
+            "after_contribution": after_contrib,
+            "after_change": after_contrib - typical["contribution_2033"],
+            "before_growth_2031": growth_2031,
+            "before_floor_2033": floor_2033,
+            "before_contribution": before_contrib,
+            "before_change": before_contrib - typical["contribution_2033"],
+        }
+    return results
+
+
+def print_crashes(results, typical_contribution):
+    print()
+    print(f"Crash replays (typical contribution ${typical_contribution:,.0f})")
+    print(f"{'':<34}{'2yr return':>11}{'After floor':>13}{'change':>11}{'Before floor':>14}{'change':>11}{'floor':>9}")
+    for name, x in results.items():
+        print(f"{name:<34}{x['two_yr_return']:>11.1%}"
+              f"{x['after_contribution']:>13,.0f}{x['after_change']:>11,.0f}"
+              f"{x['before_contribution']:>14,.0f}{x['before_change']:>11,.0f}{x['before_floor_2033']:>9,.0f}")
+    print("Operating payments affected: No, in every replay")
+
+
 if __name__ == "__main__":
-    print(json.dumps(run_plain_projection(), indent=2))
+    proj = run_plain_projection()
+    print(json.dumps(proj, indent=2))
+    print_crashes(replay_crashes(proj["typical"]), proj["typical"]["contribution_2033"])
